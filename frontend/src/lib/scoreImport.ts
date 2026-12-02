@@ -5,13 +5,23 @@ export function isMusicXml(name: string) {
   return /\.(musicxml|xml|mxl)$/i.test(name);
 }
 
-export async function importMusicXml(file: File): Promise<OmrResponse> {
+export function isMidiFile(name: string) {
+  return /\.midi?$/i.test(name);
+}
+
+export async function importScoreFile(file: File): Promise<OmrResponse> {
   const startedAt = performance.now();
   const maxSize = 8 * 1024 * 1024;
   if (file.size > maxSize) throw new Error("樂譜超過 8 MB，請分段後再匯入。");
 
   let musicxml: string;
-  if (/\.mxl$/i.test(file.name)) {
+  let warnings: string[] = [];
+  const midi = isMidiFile(file.name);
+  if (midi) {
+    const { convertMidiToScore } = await import("./midiScore");
+    const title = file.name.replace(/\.midi?$/i, "").trim() || "MIDI 樂譜";
+    ({ musicxml, warnings } = convertMidiToScore(new Uint8Array(await file.arrayBuffer()), title));
+  } else if (/\.mxl$/i.test(file.name)) {
     const { default: JSZip } = await import("jszip");
     const archive = await JSZip.loadAsync(await file.arrayBuffer()).catch(() => {
       throw new Error("無法開啟這個 MXL 檔，請重新匯出樂譜。");
@@ -38,9 +48,9 @@ export async function importMusicXml(file: File): Promise<OmrResponse> {
 
   return {
     musicxml,
-    engine: "direct-musicxml",
+    engine: midi ? "midi-import" : "direct-musicxml",
     processing_ms: Math.round(performance.now() - startedAt),
-    warnings: [],
+    warnings,
     stats: {
       title: score.title,
       total_measures: score.totalMeasures,

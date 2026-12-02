@@ -5,7 +5,7 @@ import { CheckCircle2, FileMusic, Loader2, Play, Square, Upload, X } from "lucid
 import { recognizeSheetFile, type OmrResponse } from "@/lib/api";
 import { saveLocalScore } from "@/lib/localScores";
 import { parseMusicXml } from "@/lib/musicxml";
-import { importMusicXml, isMusicXml } from "@/lib/scoreImport";
+import { importScoreFile, isMidiFile, isMusicXml } from "@/lib/scoreImport";
 import { pianoSynth } from "@/lib/pianoSynth";
 import PracticeDialog from "./PracticeDialog";
 
@@ -27,6 +27,7 @@ export default function UploadModal({ onClose, onScoreReady, backendOnline }: Up
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => () => {
     requestId.current++;
@@ -50,22 +51,23 @@ export default function UploadModal({ onClose, onScoreReady, backendOnline }: Up
     setError("");
     setBusy(null);
     setTitle(selected.name.replace(/\.[^.]+$/, ""));
+    if (isMidiFile(selected.name)) void readScore(selected, 1);
   }
 
-  async function readScore() {
-    if (!file || busy) return;
+  async function readScore(selected: File, pdfPage: number) {
     const current = ++requestId.current;
     setBusy("reading");
     setError("");
     try {
-      const score = isMusicXml(file.name)
-        ? await importMusicXml(file)
+      const digitalScore = isMusicXml(selected.name) || isMidiFile(selected.name);
+      const score = digitalScore
+        ? await importScoreFile(selected)
         : backendOnline
-          ? await recognizeSheetFile(file, page)
+          ? await recognizeSheetFile(selected, pdfPage)
           : null;
       if (current !== requestId.current) return;
-      if (!score) throw new Error("請匯入 MusicXML 或 MXL。照片與 PDF 可以用本機版辨識。");
-      if (!parseMusicXml(score.musicxml).steps.length) throw new Error("沒有辨識到可練習的音符，請改用清晰的單頁。");
+      if (!score) throw new Error("請匯入 MIDI、MusicXML 或 MXL。照片與 PDF 可以用本機版辨識。");
+      if (!digitalScore && !parseMusicXml(score.musicxml).steps.length) throw new Error("沒有辨識到可練習的音符，請改用清晰的單頁。");
       if (score.stats.title !== "未命名樂譜" && score.stats.title) setTitle(score.stats.title);
       setResult(score);
     } catch (cause) {
@@ -84,14 +86,16 @@ export default function UploadModal({ onClose, onScoreReady, backendOnline }: Up
     setPlaying(true);
     for (const step of steps) {
       previewTimers.current.push(window.setTimeout(() => {
-        pianoSynth.playChord(step.notes.map(({ midi }) => midi), step.durationBeats * beatSeconds);
+        for (const note of step.notes) {
+          pianoSynth.playNote(note.midi, note.durationBeats * beatSeconds, step.velocity);
+        }
       }, (step.onsetBeats - started) * beatSeconds * 1000));
     }
-    const last = steps[steps.length - 1];
+    const ending = Math.max(...steps.flatMap((step) => step.notes.map((note) => step.onsetBeats + note.durationBeats)));
     previewTimers.current.push(window.setTimeout(() => {
       previewTimers.current = [];
       setPlaying(false);
-    }, (last.onsetBeats - started + last.durationBeats) * beatSeconds * 1000));
+    }, (ending - started) * beatSeconds * 1000));
   }
 
   async function save() {
@@ -127,7 +131,7 @@ export default function UploadModal({ onClose, onScoreReady, backendOnline }: Up
           ref={fileInput}
           type="file"
           aria-label="選擇樂譜檔案"
-          accept={backendOnline ? ".musicxml,.xml,.mxl,.pdf,image/*" : ".musicxml,.xml,.mxl"}
+          accept={`.mid,.midi,.musicxml,.xml,.mxl${backendOnline ? ",.pdf,image/*" : ""}`}
           className="hidden"
           onChange={(event) => {
             const chosen = event.currentTarget.files?.[0];
@@ -139,17 +143,30 @@ export default function UploadModal({ onClose, onScoreReady, backendOnline }: Up
           type="button"
           disabled={busy === "saving"}
           onClick={() => fileInput.current?.click()}
-          onDragOver={(event) => event.preventDefault()}
+          data-dragging={dragging}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!saving.current && event.dataTransfer.types.includes("Files")) {
+              event.dataTransfer.dropEffect = "copy";
+              setDragging(true);
+            }
+          }}
+          onDragLeave={(event) => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+              setDragging(false);
+            }
+          }}
           onDrop={(event) => {
             event.preventDefault();
+            setDragging(false);
             const dropped = event.dataTransfer.files[0];
             if (dropped && !saving.current) selectFile(dropped);
           }}
-          className="piano-press flex w-full min-w-0 flex-col items-center gap-2 rounded-xl border border-dashed border-[#A99173] bg-[#FAF6EE] px-4 py-7 text-center hover:bg-[#F1EADD]"
+          className="piano-press group flex w-full min-w-0 flex-col items-center gap-2 rounded-xl border border-dashed border-[#A99173] bg-[#FAF6EE] px-4 py-7 text-center hover:bg-[#F1EADD] data-[dragging=true]:border-[#875A24] data-[dragging=true]:bg-[#F1EADD]"
         >
-          <Upload className="size-5 text-[#875A24]" aria-hidden="true" />
-          <span className="max-w-full break-all text-sm font-semibold">{file?.name || "選擇或拖放樂譜檔案"}</span>
-          <span className="text-xs text-[#6C6458]">MusicXML、XML、MXL{backendOnline ? "、照片、PDF" : ""}</span>
+          <Upload className="pointer-events-none size-5 text-[#875A24] motion-safe:transition-transform motion-safe:group-data-[dragging=true]:-translate-y-1" aria-hidden="true" />
+          <span className="pointer-events-none max-w-full break-all text-sm font-semibold">{dragging ? "放開即可匯入" : file?.name || "選擇或拖放樂譜檔案"}</span>
+          <span className="pointer-events-none text-xs text-[#6C6458]">MIDI（.mid、.midi）、MusicXML、MXL{backendOnline ? "、照片、PDF" : ""}</span>
         </button>
         {file && /\.pdf$/i.test(file.name) && (
           <label className="flex items-center justify-between gap-2 text-sm">
@@ -158,11 +175,11 @@ export default function UploadModal({ onClose, onScoreReady, backendOnline }: Up
           </label>
         )}
         {error && <p role="alert" className="rounded-lg bg-[#FBECEB] p-3 text-sm text-[#8F302A]">{error}</p>}
-        {busy === "reading" && <p role="status" className="flex items-center gap-2 text-sm text-[#6C6458]"><Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" /> 正在讀取樂譜…</p>}
+        {busy === "reading" && <p role="status" className="flex items-center gap-2 text-sm text-[#6C6458]"><Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" /> {file && isMidiFile(file.name) ? "正在將 MIDI 轉成練習譜…" : "正在讀取樂譜…"}</p>}
         {result && (
           <div className="space-y-3 rounded-xl border border-[#C3DEC9] bg-[#EEF6F1] p-4">
             <p role="status" className="flex items-center gap-2 text-sm font-semibold text-[#235743]">
-              <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" /> 已讀取 {result.stats.total_measures} 小節
+              <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" /> {result.engine === "midi-import" ? "已轉成練習譜" : "已讀取樂譜"} · {result.stats.total_measures} 小節
             </p>
             <div>
               <label htmlFor="import-score-title" className="mb-1 block text-sm">曲名</label>
@@ -178,7 +195,7 @@ export default function UploadModal({ onClose, onScoreReady, backendOnline }: Up
       </div>
       <footer className="flex justify-end gap-2 border-t border-[#EAE2D2] px-5 py-4 sm:px-6">
         <button type="button" disabled={busy === "saving"} onClick={onClose} className="rounded-lg px-3 py-2 text-sm hover:bg-[#F1EADD]">取消</button>
-        <button type="button" disabled={!file || !!busy} onClick={() => void (result ? save() : readScore())} className="piano-press inline-flex items-center gap-2 rounded-lg bg-[#1A1816] px-4 py-2 text-sm font-semibold text-white hover:bg-[#332E29] disabled:opacity-45">
+        <button type="button" disabled={!file || !!busy} onClick={() => { if (file) void (result ? save() : readScore(file, page)); }} className="piano-press inline-flex items-center gap-2 rounded-lg bg-[#1A1816] px-4 py-2 text-sm font-semibold text-white hover:bg-[#332E29] disabled:opacity-45">
           <FileMusic className="size-4" aria-hidden="true" />
           {busy === "saving" ? "儲存中…" : result ? "儲存並開始練習" : "讀取樂譜"}
         </button>

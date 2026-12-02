@@ -164,6 +164,7 @@ export function parseMusicXml(
   parts.forEach((part, partIdx) => {
     let divisions = 1;
     let measureStartBeats = 0;
+    const tiedNotes = new Map<string, ParsedNote>();
     const measures = Array.from(part.children).filter((el) => el.localName === "measure");
     totalMeasures = Math.max(totalMeasures, measures.length);
 
@@ -254,9 +255,7 @@ export function parseMusicXml(
             maxDivInMeasure = Math.max(maxDivInMeasure, cursorDiv);
           }
 
-          // Ignore tied continuation notes
           const ties = Array.from(child.querySelectorAll("tie")).map((t) => t.getAttribute("type"));
-          if (ties.includes("stop")) return;
           if (isRest) return;
 
           const stepText = child.querySelector("pitch > step")?.textContent?.trim().toUpperCase();
@@ -275,6 +274,16 @@ export function parseMusicXml(
           const onsetBeats = Number((measureStartBeats + onsetDiv / divisions).toFixed(4));
           const beat = Number((1 + onsetDiv / divisions).toFixed(3));
           const durationBeats = Number((durDiv / divisions).toFixed(4));
+          const voice = child.querySelector("voice")?.textContent?.trim() || "1";
+          const tieKey = `${staff}:${voice}:${midi}`;
+          if (ties.includes("stop")) {
+            const previous = tiedNotes.get(tieKey);
+            if (previous && Math.abs(previous.onsetBeats + previous.durationBeats - onsetBeats) < 0.002) {
+              previous.durationBeats = onsetBeats + durationBeats - previous.onsetBeats;
+            }
+            if (!ties.includes("start")) tiedNotes.delete(tieKey);
+            return;
+          }
 
           const staccato = Boolean(child.querySelector("notations > articulations > staccato"));
           const accent = Boolean(
@@ -283,7 +292,7 @@ export function parseMusicXml(
           const tenuto = Boolean(child.querySelector("notations > articulations > tenuto"));
           const fermata = Boolean(child.querySelector("notations > fermata"));
 
-          allNotes.push({
+          const note: ParsedNote = {
             midi,
             staff,
             measure: measureNum,
@@ -295,7 +304,9 @@ export function parseMusicXml(
             accent,
             tenuto,
             fermata,
-          });
+          };
+          allNotes.push(note);
+          if (ties.includes("start")) tiedNotes.set(tieKey, note);
         }
       });
 
@@ -359,6 +370,7 @@ export function parseMusicXml(
   let baseVelocity = 0.72;
   let activeWedge: { type: "crescendo" | "diminuendo"; startBeat: number } | null = null;
   let isPedalDown = false;
+  const heldUntil = new Map<number, number>();
 
   for (let i = 0; i < steps.length; i++) {
     const cur = steps[i];
@@ -410,17 +422,14 @@ export function parseMusicXml(
     cur.pedalDown = isPedalDown;
     cur.pedalChange = stepPedalChange;
 
-    // Compute legally sustaining MIDI pitches for each step (crucial for two-hand piano playing!)
-    const curMidis = new Set(cur.notes.map((n) => n.midi));
-    const sustaining = new Set<number>();
-    for (let j = 0; j < i; j++) {
-      for (const prevNote of steps[j].notes) {
-        if (prevNote.onsetBeats + prevNote.durationBeats > cur.onsetBeats + 0.04 && !curMidis.has(prevNote.midi)) {
-          sustaining.add(prevNote.midi);
-        }
-      }
+    const currentPitches = new Set(cur.notes.map((note) => note.midi));
+    for (const [midi, end] of heldUntil) {
+      if (end <= cur.onsetBeats + 0.04) heldUntil.delete(midi);
+      else if (!currentPitches.has(midi)) cur.sustainingMidis.push(midi);
     }
-    cur.sustainingMidis = Array.from(sustaining);
+    for (const note of cur.notes) {
+      heldUntil.set(note.midi, Math.max(heldUntil.get(note.midi) ?? 0, note.onsetBeats + note.durationBeats));
+    }
   }
 
   return {
