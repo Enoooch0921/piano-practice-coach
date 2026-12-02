@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+:root {
+  --paper-bg: #f4efe6;
+  --surface-ivory: #fffdf8;
+  --surface-warm: #ebe4d6;
+  --border-hairline: #dfd6c5;
+  --ink-ebony: #1a1816;
+  --ink-muted: #6c6458;
+  --brass: #a67232;
+  --brass-dark: #875a24;
+  --sage: #2e6b54;
+  --terracotta: #b8423a;
+}
+
+body {
+  background-color: var(--paper-bg);
+  color: var(--ink-ebony);
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
+}
+
+.font-editorial {
+  font-family: var(--font-serif), "Songti TC", "Noto Serif TC", Georgia, serif;
+}
+
+/* Subtle warm scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cfc5b4;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b5a892;
+}
+
+.practice-dialog::backdrop {
+  background: rgb(26 24 22 / 0.55);
+}
+
+:where(button, input, select, a):focus-visible {
+  outline: 2px solid #875a24;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .practice-dialog[open] {
+    animation: show-practice-dialog 160ms ease-out;
+  }
+
+  .piano-press {
+    transition: transform 130ms ease-out;
+  }
+
+  .piano-press:active:not(:disabled) {
+    transform: translateY(1px);
+    transition-duration: 70ms;
+  }
+}
+
+@keyframes show-practice-dialog {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}

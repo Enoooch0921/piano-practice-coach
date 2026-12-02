@@ -1,0 +1,13 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+backend/.venv/
+__pycache__/
+*.pyc
+backend/scores/
+frontend/public/textbooks/

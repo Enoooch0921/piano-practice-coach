@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+numpy
+Pillow
+pypdfium2
+homr
+basic-pitch
+music21

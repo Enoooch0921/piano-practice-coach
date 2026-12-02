@@ -1,0 +1,11 @@
+鋼琴音色與樂譜來源
+
+Salamander Grand Piano by Alexander Holm
+Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+MP3 來源：https://github.com/Tonejs/audio/tree/master/salamander
+本站播放時會調整音高、音量和殘響。
+
+曲庫的流行與爵士練習由本專案產生。古典 MusicXML 來自 MuseTrainer 的公版樂譜資料庫，
+曲庫版本沿用原編譜並調整顯示曲名和譜面指示。
+https://github.com/musetrainer/library
